@@ -62,10 +62,19 @@ class VectorStore(Protocol):
     def check_ready(self) -> None: ...
 
 
+def _pc_exc_types(*names: str) -> tuple[type[BaseException], ...]:
+    """Exception classes that exist in the installed Pinecone SDK (names differ between versions)."""
+    return tuple(t for n in names if isinstance(t := getattr(pc_exc, n, None), type))
+
+
 def classify_pinecone_error(exc: Exception) -> tuple[bool, str]:
-    if isinstance(exc, pc_exc.RateLimitException):
+    # Some SDK versions have no dedicated rate-limit class, so also go by the HTTP status.
+    status = getattr(exc, "status", None) or getattr(exc, "status_code", None)
+    rate_limit_types = _pc_exc_types("RateLimitException", "TooManyRequestsException")
+    if status == 429 or (rate_limit_types and isinstance(exc, rate_limit_types)):
         return True, "The vector database is rate limiting requests."
-    if isinstance(exc, pc_exc.ServiceException):
+    service_types = _pc_exc_types("ServiceException")
+    if (isinstance(status, int) and status >= 500) or (service_types and isinstance(exc, service_types)):
         return True, "The vector database is temporarily unavailable."
     if isinstance(exc, (pc_exc.UnauthorizedException, pc_exc.ForbiddenException)):
         return False, "The Pinecone API key is invalid or lacks access."

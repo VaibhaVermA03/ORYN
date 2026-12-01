@@ -31,7 +31,7 @@ Chunks are split by **characters** (default 4000 with 700 overlap, roughly 1000 
 tokenizer would need a network download at build time.
 
 ## Retrieval and answering
-1. Embed the question (OpenAI).
+1. Embed the question (OpenAI, or Gemini when `SERVICE=free`; see `AI_PROVIDERS.md`). Each embedding space has its own namespace.
 2. Dense search in Pinecone (namespace `ws-<workspace id>` plus a `workspace_id` metadata filter) and lexical search in
    PostgreSQL full text (`websearch_to_tsquery`, OR-combined, `ts_rank_cd`).
 3. Fuse both lists with Reciprocal Rank Fusion (k = 60).

@@ -1,7 +1,8 @@
-"""Embedding provider abstraction. The default implementation uses OpenAI."""
+"""Embedding provider abstraction. SERVICE selects the implementation (see provider_registry)."""
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
@@ -85,12 +86,17 @@ class OpenAIEmbeddings:
 
 # ------------------------------------------------------------------ provider registry
 _embedder: EmbeddingProvider | None = None
+_lock = threading.Lock()
 
 
 def get_embedder() -> EmbeddingProvider:
     global _embedder
     if _embedder is None:
-        _embedder = OpenAIEmbeddings()
+        with _lock:
+            if _embedder is None:
+                from app.services.provider_registry import create_embedder  # avoids an import cycle
+
+                _embedder = create_embedder()
     return _embedder
 
 

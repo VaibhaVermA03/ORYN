@@ -16,7 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Timestamps, UUIDPrimaryKey
@@ -70,6 +70,10 @@ class Document(UUIDPrimaryKey, Timestamps, Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     ingestion_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Embedding model that produced the searchable vectors (NULL: indexed before this was tracked).
+    embedding_profile: Mapped[str | None] = mapped_column(String(200))
+    # Every profile under which vectors may exist in Pinecone, so deletion can reach all of them.
+    vector_profiles: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     chunks: Mapped[list[Chunk]] = relationship(

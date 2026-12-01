@@ -46,7 +46,11 @@ services:
         value: /var/data/tmp
       - key: INGESTION_WORKER_MODE
         value: inline
+      - key: SERVICE
+        value: paid  # paid | free (see docs/AI_PROVIDERS.md)
       - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
         sync: false
       - key: PINECONE_API_KEY
         sync: false

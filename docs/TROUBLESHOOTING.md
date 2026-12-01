@@ -11,6 +11,11 @@
 | Upload says "Ready" never arrives / stuck at *Queued* | Worker not running: check `INGESTION_WORKER_MODE` (`inline` for single process). Look for `ingestion_*` log lines. |
 | Document shows *Failed* | The reason is shown under the file name (empty/scanned PDF without text, corrupt file, provider error). Fix and click retry. Scanned PDFs need OCR, which ORYN does not do. |
 | Pinecone error "dimension" | `EMBEDDING_DIMENSIONS` must equal the index dimension (1536 for `text-embedding-3-small`). Use a new index name if changing models. |
+| Startup: "SERVICE must be 'paid' or 'free'" | Fix the `SERVICE` value in `backend/.env` or the host's environment. |
+| Chat error `reindex_required` | Documents were embedded with another model. Follow "Switching modes" in `AI_PROVIDERS.md`. |
+| `relation`/`column documents.embedding_profile does not exist` | Run `alembic upgrade head`. |
+| Free mode: "daily quota is exhausted" | Wait for midnight Pacific, then `python -m app.cli reindex-embeddings --include-failed` (add `--apply`) or use the retry button. |
+| Free mode: indexing is slow | Expected pacing. See your limits in AI Studio before raising `GEMINI_EMBEDDING_*_PER_MINUTE`. |
 | Answers always say "not enough information" | No `ready` documents in the selected workspace, or the rerank threshold (`MIN_RERANK_SCORE`) is too high for your content. |
 | `Google sign-in is not configured` | Set the three `GOOGLE_*` variables and restart; see `GOOGLE_OAUTH_SETUP.md`. |
 | Streaming answer arrives all at once | A proxy is buffering. nginx needs `proxy_buffering off` (included in `frontend/nginx.conf`); Cloudflare and some corporate proxies buffer SSE. |

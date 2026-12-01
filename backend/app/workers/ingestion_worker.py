@@ -19,7 +19,7 @@ import signal
 import threading
 import time
 
-from app.core.config import get_settings
+from app.core.config import get_settings, log_ai_selection
 from app.core.logging import configure_logging
 from app.services.ingestion_service import claim_next_document, process_document, recover_stale_documents
 
@@ -69,6 +69,7 @@ def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
     settings.validate_runtime()
+    log_ai_selection(settings)
     worker = IngestionWorker()
     signal.signal(signal.SIGTERM, lambda *_: worker.stop())
     signal.signal(signal.SIGINT, lambda *_: worker.stop())

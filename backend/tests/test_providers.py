@@ -82,10 +82,18 @@ def test_cohere_and_pinecone_error_classification():
     assert classify_cohere_error(SimpleNamespace(status_code=503))[0] is True
     assert classify_cohere_error(SimpleNamespace(status_code=401))[0] is False
     assert classify_cohere_error(httpx.ReadTimeout("t"))[0] is True
-    assert classify_pinecone_error(pc_exc.RateLimitException())[0] is True
-    assert classify_pinecone_error(pc_exc.UnauthorizedException())[0] is False
-    assert classify_pinecone_error(pc_exc.NotFoundException())[0] is False
-    assert classify_pinecone_error(pc_exc.ServiceException())[0] is True
+    # Build errors by HTTP status so the test does not depend on which exception classes the
+    # installed Pinecone SDK version happens to ship.
+    def _pc_error(status: int) -> Exception:
+        err = pc_exc.PineconeApiException.__new__(pc_exc.PineconeApiException)
+        Exception.__init__(err, f"HTTP {status}")
+        err.status = status
+        return err
+
+    assert classify_pinecone_error(_pc_error(429))[0] is True
+    assert classify_pinecone_error(_pc_error(503))[0] is True
+    assert classify_pinecone_error(_pc_error(401))[0] is False
+    assert classify_pinecone_error(_pc_error(404))[0] is False
 
 
 # ------------------------------------------------------------------ OpenAI embeddings

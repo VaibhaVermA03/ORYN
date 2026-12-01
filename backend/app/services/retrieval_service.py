@@ -138,6 +138,16 @@ def has_ready_documents(db: Session, workspace_id: uuid.UUID) -> bool:
     ).first() is not None
 
 
+def stale_document_count(db: Session, workspace_id: uuid.UUID, settings: Settings) -> int:
+    """Ready documents whose vectors came from a different embedding model than the active one."""
+    rows = db.execute(
+        select(Document.embedding_profile, func.count())
+        .where(Document.workspace_id == workspace_id, Document.status == DocumentStatus.ready)
+        .group_by(Document.embedding_profile)
+    ).all()
+    return sum(count for profile, count in rows if not settings.is_compatible_profile(profile))
+
+
 def retrieve(
     db: Session, *, workspace_id: uuid.UUID, query: str, store: VectorStore, embedder: EmbeddingProvider, settings: Settings
 ) -> RetrievalResult:

@@ -28,7 +28,8 @@ def readiness(response: Response, db: Session = Depends(get_db)) -> dict:
     except Exception:
         checks["database"] = "unavailable"
 
-    checks["openai"] = "configured" if s.openai_api_key else "not_configured"
+    # Only the AI provider selected by SERVICE is reported ("openai" or "gemini").
+    checks[s.ai_provider] = "configured" if s.ai_api_key_setting[1] else "not_configured"
     checks["pinecone"] = "configured" if s.pinecone_api_key else "not_configured"
     checks["cohere"] = "configured" if s.cohere_api_key else "not_configured"
     checks["google_oauth"] = "configured" if s.google_client_id and s.google_client_secret else "not_configured"

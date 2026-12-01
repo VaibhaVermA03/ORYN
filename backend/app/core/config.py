@@ -7,13 +7,29 @@ actionable message when a required production value is missing.
 
 from __future__ import annotations
 
+import logging
+import re
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+logger = logging.getLogger("oryn.config")
+
 _PLACEHOLDER_MARKERS = ("changeme", "change-me", "replace-me", "your-", "placeholder")
+
+_GEMINI_DEFAULTS = {
+    "gemini_chat_model": "gemini-3.5-flash-lite",
+    "gemini_embedding_model": "gemini-embedding-2",
+}
+# Each model needs its own request format, so only models the adapter knows are accepted.
+SUPPORTED_GEMINI_EMBEDDING_MODELS = ("gemini-embedding-2", "gemini-embedding-001")
+GEMINI_MIN_DIMENSIONS, GEMINI_MAX_DIMENSIONS = 128, 3072
+
+# Marker for vectors written before embedding models were tracked per document. They were all
+# produced by OpenAI and live in the un-suffixed namespace.
+LEGACY_EMBEDDING_PROFILE = "openai:legacy"
 
 
 class ConfigError(RuntimeError):
@@ -22,7 +38,8 @@ class ConfigError(RuntimeError):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore", case_sensitive=False
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", case_sensitive=False,
+        hide_input_in_errors=True,  # a validation error must never echo secrets
     )
 
     # --- Application -----------------------------------------------------
@@ -46,6 +63,11 @@ class Settings(BaseSettings):
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cookie_domain: str | None = None
 
+    # --- AI provider selection -------------------------------------------
+    # paid: OpenAI chat + embeddings. free: Google Gemini API (free tier) chat + embeddings.
+    # Pinecone and Cohere are used in both modes.
+    service: Literal["paid", "free"] = "paid"
+
     # --- OpenAI ----------------------------------------------------------
     openai_api_key: str = ""
     openai_chat_model: str = "gpt-4o-mini"
@@ -54,6 +76,21 @@ class Settings(BaseSettings):
     openai_timeout_seconds: float = 60.0
     openai_max_retries: int = 2
     openai_temperature: float | None = 0.1  # set empty to omit (needed by some reasoning models)
+
+    # --- Gemini (used only when SERVICE=free) -----------------------------
+    gemini_api_key: str = ""
+    gemini_chat_model: str = _GEMINI_DEFAULTS["gemini_chat_model"]
+    gemini_embedding_model: str = _GEMINI_DEFAULTS["gemini_embedding_model"]
+    gemini_judge_model: str = ""  # defaults to GEMINI_CHAT_MODEL when empty
+    gemini_thinking_level: str = "minimal"  # set empty to omit (models without thinking levels)
+    gemini_timeout_seconds: float = 60.0
+    gemini_max_retries: int = Field(default=2, ge=0)  # chat and query embeddings
+    gemini_embedding_max_retries: int = Field(default=4, ge=0)  # document batches (can wait ~1 minute)
+    # Client-side pacing for document embedding; 0 disables a limit. Google counts every text in
+    # a batch against the quota. Check your project's real limits in Google AI Studio.
+    gemini_embedding_batch_size: int = Field(default=20, ge=1, le=100)
+    gemini_embedding_requests_per_minute: int = Field(default=90, ge=0)
+    gemini_embedding_tokens_per_minute: int = Field(default=25_000, ge=0)
 
     # --- Pinecone --------------------------------------------------------
     pinecone_api_key: str = ""
@@ -132,6 +169,29 @@ class Settings(BaseSettings):
         """`KEY=` in a .env file means "unset", not an empty string."""
         return None if isinstance(v, str) and not v.strip() else v
 
+    @field_validator("service", mode="before")
+    @classmethod
+    def _normalize_service(cls, v: object) -> object:
+        if not isinstance(v, str):
+            return v
+        value = v.strip().lower() or "paid"
+        if value not in ("paid", "free"):
+            raise ValueError(f"SERVICE must be 'paid' or 'free' (case-insensitive), got {v!r}")
+        return value
+
+    @field_validator("gemini_api_key", mode="before")
+    @classmethod
+    def _strip_key(cls, v: object) -> object:
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("gemini_chat_model", "gemini_embedding_model", mode="before")
+    @classmethod
+    def _default_gemini_model(cls, v: object, info: ValidationInfo) -> object:
+        """`GEMINI_CHAT_MODEL=` (left empty) means "use the default model"."""
+        if not isinstance(v, str):
+            return v
+        return v.strip().removeprefix("models/") or _GEMINI_DEFAULTS[str(info.field_name)]
+
     @field_validator("frontend_origins")
     @classmethod
     def _strip_origins(cls, v: str) -> str:
@@ -145,8 +205,49 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.app_env == "production"
 
-    def namespace_for(self, workspace_id: str) -> str:
-        return f"{self.pinecone_namespace_prefix}{workspace_id}"
+    # -- active AI provider (derived from SERVICE in one place) -------------
+    @property
+    def ai_provider(self) -> Literal["openai", "gemini"]:
+        return "gemini" if self.service == "free" else "openai"
+
+    @property
+    def active_chat_model(self) -> str:
+        return self.gemini_chat_model if self.service == "free" else self.openai_chat_model
+
+    @property
+    def active_embedding_model(self) -> str:
+        return self.gemini_embedding_model if self.service == "free" else self.openai_embedding_model
+
+    @property
+    def ai_api_key_setting(self) -> tuple[str, str]:
+        """(environment variable name, value) of the one AI key the selected service needs."""
+        if self.service == "free":
+            return "GEMINI_API_KEY", self.gemini_api_key
+        return "OPENAI_API_KEY", self.openai_api_key
+
+    @property
+    def embedding_profile(self) -> str:
+        """Identity of the active vector space. Vectors from different profiles are never comparable,
+        even when their dimensions are equal."""
+        return f"{self.ai_provider}:{self.active_embedding_model}:{self.embedding_dimensions}"
+
+    def is_compatible_profile(self, profile: str | None) -> bool:
+        """Can vectors recorded with `profile` be searched with the active embedding model?"""
+        if profile is None or profile == LEGACY_EMBEDDING_PROFILE:
+            return self.ai_provider == "openai"
+        return profile == self.embedding_profile
+
+    def namespace_for(self, workspace_id: str, profile: str | None = None) -> str:
+        """Pinecone namespace of a workspace for an embedding profile (default: the active one).
+
+        OpenAI keeps the original `<prefix><workspace>` name, so existing vectors keep working.
+        Every other embedding space gets its own namespace so it can never be mixed with them.
+        """
+        profile = profile or self.embedding_profile
+        base = f"{self.pinecone_namespace_prefix}{workspace_id}"
+        if profile.startswith("openai:"):
+            return base
+        return f"{base}--{re.sub(r'[^a-z0-9]+', '-', profile.lower()).strip('-')}"
 
     def validate_runtime(self) -> None:
         """Fail fast on missing/unsafe configuration."""
@@ -165,7 +266,7 @@ class Settings(BaseSettings):
             if any(m in self.app_secret.lower() for m in _PLACEHOLDER_MARKERS):
                 problems.append("APP_SECRET still looks like a placeholder value")
             for name, value in (
-                ("OPENAI_API_KEY", self.openai_api_key),
+                self.ai_api_key_setting,
                 ("PINECONE_API_KEY", self.pinecone_api_key),
                 ("COHERE_API_KEY", self.cohere_api_key),
             ):
@@ -174,12 +275,36 @@ class Settings(BaseSettings):
             if self.database_url.startswith("sqlite"):
                 problems.append("DATABASE_URL must point to PostgreSQL in production")
 
+        if self.service == "free":
+            if self.gemini_embedding_model not in SUPPORTED_GEMINI_EMBEDDING_MODELS:
+                problems.append(
+                    "GEMINI_EMBEDDING_MODEL must be one of: " + ", ".join(SUPPORTED_GEMINI_EMBEDDING_MODELS)
+                )
+            if not GEMINI_MIN_DIMENSIONS <= self.embedding_dimensions <= GEMINI_MAX_DIMENSIONS:
+                problems.append(
+                    f"EMBEDDING_DIMENSIONS must be between {GEMINI_MIN_DIMENSIONS} and "
+                    f"{GEMINI_MAX_DIMENSIONS} when SERVICE=free"
+                )
+
         if self.chunk_overlap_chars >= self.chunk_size_chars:
             problems.append("CHUNK_OVERLAP_CHARS must be smaller than CHUNK_SIZE_CHARS")
 
         if problems:
             joined = "\n  - ".join(problems)
             raise ConfigError(f"Invalid ORYN configuration:\n  - {joined}")
+
+
+def log_ai_selection(settings: Settings) -> None:
+    """Log which AI provider is active (never the key itself)."""
+    logger.info(
+        "ai_service_selected",
+        extra={"service": settings.service, "provider": settings.ai_provider,
+               "chat_model": settings.active_chat_model, "embedding_model": settings.active_embedding_model,
+               "dimensions": settings.embedding_dimensions},
+    )
+    name, value = settings.ai_api_key_setting
+    if not value:
+        logger.warning("ai_provider_key_missing: %s is required when SERVICE=%s", name, settings.service)
 
 
 @lru_cache

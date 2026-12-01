@@ -5,7 +5,7 @@ Answers stream in, are grounded only in that workspace's documents, and carry ci
 datasets, workspace roles, Google sign-in and an audit trail.
 
 **Stack:** React 19 + TypeScript + Vite + Tailwind (frontend) · FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL (backend) · OpenAI (embeddings, chat) ·
-Pinecone (vectors) · Cohere (rerank).
+Pinecone (vectors) · Cohere (rerank). With `SERVICE=free`, Google Gemini replaces OpenAI ([docs/AI_PROVIDERS.md](docs/AI_PROVIDERS.md)).
 
 ```
 ORYN/
@@ -19,7 +19,7 @@ ORYN/
 ## Prerequisites
 - Python **3.12+**, Node.js **22.22.2+** (or 24), npm
 - PostgreSQL **14+** (local install or Docker)
-- Accounts and API keys: **OpenAI**, **Pinecone**, **Cohere** (required for real use). Google OAuth credentials are optional.
+- Accounts and API keys: **OpenAI** (`SERVICE=paid`, default) *or* **Google Gemini** (`SERVICE=free`), plus **Pinecone** and **Cohere** (required in both modes). Google OAuth credentials are optional.
 
 ## Local setup
 
@@ -45,7 +45,9 @@ Or with Docker: `docker run -d --name oryn-pg -e POSTGRES_USER=oryn -e POSTGRES_
 Edit the file `setup` created:
 ```
 DATABASE_URL=postgresql+psycopg://oryn:choose-a-password@localhost:5432/oryn
-OPENAI_API_KEY=...        # https://platform.openai.com/api-keys
+SERVICE=paid              # paid = OpenAI, free = Gemini; see docs/AI_PROVIDERS.md
+OPENAI_API_KEY=...        # SERVICE=paid: https://platform.openai.com/api-keys
+GEMINI_API_KEY=...        # SERVICE=free: https://aistudio.google.com/apikey
 PINECONE_API_KEY=...      # https://app.pinecone.io  (index is auto-created, cosine, 1536 dims)
 COHERE_API_KEY=...        # https://dashboard.cohere.com/api-keys
 # optional Google sign-in: see docs/GOOGLE_OAUTH_SETUP.md

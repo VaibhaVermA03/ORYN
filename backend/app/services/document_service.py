@@ -102,6 +102,14 @@ def list_documents(
     return list(items), total
 
 
+def _namespaces(workspace_id: uuid.UUID, profiles: list[str] | None) -> list[str]:
+    """The active namespace plus every namespace that may still hold vectors from another model."""
+    s = get_settings()
+    names = {s.namespace_for(str(workspace_id))}
+    names.update(s.namespace_for(str(workspace_id), p) for p in profiles or [])
+    return sorted(names)
+
+
 def _is_actively_processing(doc: Document) -> bool:
     if doc.status not in PROCESSING_STATUSES:
         return False
@@ -121,8 +129,8 @@ def delete_document(db: Session, *, workspace_id: uuid.UUID, document_id: uuid.U
         raise NotFound("Document not found")
     if _is_actively_processing(doc):
         raise Conflict("The document is being processed. Try again in a moment.", code="document_busy")
-    namespace = get_settings().namespace_for(str(workspace_id))
-    get_vector_store().delete_document(namespace, str(doc.id))  # raises ProviderError on failure
+    for namespace in _namespaces(workspace_id, doc.vector_profiles):
+        get_vector_store().delete_document(namespace, str(doc.id))  # raises ProviderError on failure
     storage_key = doc.storage_key
     record_audit(db, action="document.delete", actor_id=actor.id, workspace_id=workspace_id,
                  target_type="document", target_id=doc.id, details={"filename": doc.filename}, ip_address=ip)
@@ -163,7 +171,9 @@ def get_chunk(db: Session, workspace_id: uuid.UUID, chunk_id: uuid.UUID) -> tupl
 
 def delete_workspace_data(db: Session, workspace_id: uuid.UUID) -> None:
     """Remove a workspace's vectors (whole namespace) and stored files. DB rows cascade."""
-    get_vector_store().delete_namespace(get_settings().namespace_for(str(workspace_id)))
+    rows = db.execute(select(Document.vector_profiles).where(Document.workspace_id == workspace_id)).scalars()
+    for namespace in _namespaces(workspace_id, [p for profiles in rows for p in profiles or []]):
+        get_vector_store().delete_namespace(namespace)
     get_storage().delete_prefix(str(workspace_id))
 
 

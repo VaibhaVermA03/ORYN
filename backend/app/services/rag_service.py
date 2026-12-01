@@ -36,7 +36,12 @@ from app.services.conversation_service import ChatContext
 from app.services.embedding_service import get_embedder
 from app.services.llm_service import get_llm
 from app.services.reranking_service import get_reranker
-from app.services.retrieval_service import Candidate, has_ready_documents, retrieve
+from app.services.retrieval_service import (
+    Candidate,
+    has_ready_documents,
+    retrieve,
+    stale_document_count,
+)
 from app.services.vector_service import get_vector_store
 
 logger = logging.getLogger("oryn.rag")
@@ -87,6 +92,13 @@ def retrieve_context(workspace_id: uuid.UUID, question: str) -> Outcome:
     with session_scope() as db:
         if not has_ready_documents(db, workspace_id):
             return Outcome(no_documents=True)
+        stale = stale_document_count(db, workspace_id, s)
+        if stale:  # fail loudly: silently searching only part of the knowledge base would mislead
+            raise AppError(
+                f"{stale} document(s) in this workspace were indexed with a different embedding model. "
+                "Re-index them before asking questions.",
+                code="reindex_required", status_code=409,
+            )
         result = retrieve(db, workspace_id=workspace_id, query=question, store=store, embedder=embedder, settings=s)
 
     outcome = Outcome(timings=dict(result.timings), candidates=len(result.candidates))

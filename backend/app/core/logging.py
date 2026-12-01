@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
 _REDACT_PATTERNS = [
-    re.compile(r"(sk-[A-Za-z0-9_\-]{8,})"),
+    re.compile(r"(sk-[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{20,}|AQ\.[A-Za-z0-9_\-]{20,})"),
     re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"),
     re.compile(r"(?i)((?:api[_-]?key|secret|password|token|authorization|cookie)[\"']?\s*[:=]\s*[\"']?)[^\s,\"'}]+"),
 ]

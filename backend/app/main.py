@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.api.v1 import analytics, auth, chat, documents, evaluations, health, users, workspaces
-from app.core.config import get_settings
+from app.core.config import get_settings, log_ai_selection
 from app.core.exceptions import install_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
@@ -22,6 +22,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.validate_runtime()  # fail fast with an actionable message
     logger.info("startup", extra={"env": settings.app_env, "version": __version__})
+    log_ai_selection(settings)
     worker = None
     if settings.ingestion_worker_mode == "inline":
         from app.workers.ingestion_worker import IngestionWorker

@@ -12,15 +12,31 @@ import uuid
 
 import pytest
 
-TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://oryn:oryn@localhost:5432/oryn_test")
+TEST_DB_URL = os.environ.get("TEST_DATABASE_URL")
+
+if not TEST_DB_URL:
+    raise RuntimeError(
+        "TEST_DATABASE_URL is required. Set it to your isolated Neon test branch."
+    )
 
 os.environ.update(
     {
         "APP_ENV": "test",
         "APP_SECRET": "test-secret-test-secret-test-secret-0123456789",
         "DATABASE_URL": TEST_DB_URL,
+        # alembic/env.py prefers MIGRATIONS_DATABASE_URL over DATABASE_URL. If backend/.env sets
+        # it (e.g. a direct Neon URL for the real DB), migrations would build the tables there
+        # while the tests query TEST_DATABASE_URL -> 'relation "users" does not exist'.
+        # Pin it to the test DB (optionally a direct, non-pooled Neon URL for DDL).
+        "MIGRATIONS_DATABASE_URL": os.environ.get("TEST_MIGRATIONS_DATABASE_URL") or TEST_DB_URL,
         "FRONTEND_ORIGINS": "http://localhost:5173",
+        # Environment variables override backend/.env, so a developer's own SERVICE or keys
+        # can never change what the tests exercise.
+        "SERVICE": "paid",
         "OPENAI_API_KEY": "",
+        "GEMINI_API_KEY": "",
+        "GEMINI_CHAT_MODEL": "",
+        "GEMINI_EMBEDDING_MODEL": "",
         "PINECONE_API_KEY": "",
         "COHERE_API_KEY": "",
         "GOOGLE_CLIENT_ID": "test-client-id.apps.googleusercontent.com",

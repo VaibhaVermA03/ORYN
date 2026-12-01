@@ -14,14 +14,14 @@ some privacy settings. Not recommended.
 ## 1. External services
 - **Pinecone**: create an API key. With `PINECONE_AUTO_CREATE_INDEX=true` the serverless index (cosine, dimension = `EMBEDDING_DIMENSIONS`)
   is created on first use. If you create it yourself, the dimension must match.
-- **OpenAI** and **Cohere**: create API keys.
+- **OpenAI** (`SERVICE=paid`) or **Gemini** (`SERVICE=free`), and **Cohere**: create API keys. Read [AI_PROVIDERS.md](AI_PROVIDERS.md) before using the free tier in a deployment.
 
 ## 2. Render (backend)
 1. Create a PostgreSQL instance. Copy its **Internal Database URL** and change the scheme from `postgres://` to `postgresql+psycopg://`.
 2. Either use the Blueprint (`render.yaml`, New -> Blueprint) or create a *Web Service* from the repo with root directory `backend`, runtime Docker.
 3. Attach a **persistent disk** mounted at `/var/data` (needs a paid plan). Without it, uploaded files vanish on every deploy.
 4. Environment variables (secrets as "secret" values): see `backend/.env.example`. Required in production: `APP_ENV=production`, `APP_SECRET`,
-   `DATABASE_URL`, `OPENAI_API_KEY`, `PINECONE_API_KEY`, `COHERE_API_KEY`, `FRONTEND_ORIGINS=https://app.example.com`, `COOKIE_SECURE=true`,
+   `DATABASE_URL`, `OPENAI_API_KEY` (or `SERVICE=free` with `GEMINI_API_KEY`), `PINECONE_API_KEY`, `COHERE_API_KEY`, `FRONTEND_ORIGINS=https://app.example.com`, `COOKIE_SECURE=true`,
    `COOKIE_DOMAIN=.example.com`, `STORAGE_DIR=/var/data/storage`, `TEMP_DIR=/var/data/tmp`, `FRONTEND_POST_LOGIN_URL=https://app.example.com/app`,
    `FRONTEND_LOGIN_URL=https://app.example.com/login`. The app refuses to start in production if the essentials are missing.
 5. Migrations: the Blueprint runs `alembic upgrade head` as the pre-deploy command. If you create the service by hand, set the same pre-deploy command, or

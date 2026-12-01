@@ -71,6 +71,9 @@ def process_document(document_id: uuid.UUID) -> str:
             return "missing"
         workspace_id, storage_key, file_type = doc.workspace_id, doc.storage_key, doc.file_type
         title, filename, attempts = doc.title, doc.filename, doc.attempts
+        known_profiles = set(doc.vector_profiles or [])
+
+    profile = s.embedding_profile
 
     namespace = s.namespace_for(str(workspace_id))
     try:
@@ -102,7 +105,8 @@ def process_document(document_id: uuid.UUID) -> str:
             [c.text for c in chunks], on_batch=lambda done, total: _heartbeat(document_id)
         )
 
-        _set(document_id, DocumentStatus.indexing)
+        # Recorded BEFORE the upsert so that even a partial upload can be found and deleted later.
+        _set(document_id, DocumentStatus.indexing, vector_profiles=sorted(known_profiles | {profile}))
         store = get_vector_store()
         store.delete_document(namespace, str(document_id))  # drop stale vectors from earlier versions
         store.upsert(
@@ -129,7 +133,7 @@ def process_document(document_id: uuid.UUID) -> str:
 
         _set(
             document_id, DocumentStatus.ready, chunk_count=len(chunks), ingestion_version=version,
-            indexed_at=utcnow(), error_summary=None, locked_at=None,
+            indexed_at=utcnow(), error_summary=None, locked_at=None, embedding_profile=profile,
         )
         logger.info("document_ready", extra={"document_id": str(document_id), "chunks": len(chunks)})
         return DocumentStatus.ready.value

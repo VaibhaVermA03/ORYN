@@ -1,4 +1,4 @@
-"""Chat-completion provider abstraction. The default implementation streams from OpenAI."""
+"""Chat-completion provider abstraction. SERVICE selects the implementation (see provider_registry)."""
 
 from __future__ import annotations
 
@@ -57,7 +57,9 @@ def get_llm() -> LLMProvider:
     if _llm is None:
         with _lock:
             if _llm is None:
-                _llm = OpenAIChat()
+                from app.services.provider_registry import create_llm  # avoids an import cycle
+
+                _llm = create_llm()
     return _llm
 
 

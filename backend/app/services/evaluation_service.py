@@ -142,7 +142,9 @@ def get_judge() -> Judge:
     if _judge is None:
         with _lock:
             if _judge is None:
-                _judge = OpenAIJudge()
+                from app.services.provider_registry import create_judge  # avoids an import cycle
+
+                _judge = create_judge()
     return _judge
 
 
@@ -185,7 +187,7 @@ def _judge_metrics(judge: Judge, question: str, answer: str, context: str, groun
 def run_config(judge: bool, dataset: list[dict[str, Any]], judge_model: str | None) -> dict[str, Any]:
     s = get_settings()
     return {
-        "chat_model": s.openai_chat_model, "embedding_model": s.openai_embedding_model,
+        "service": s.service, "chat_model": s.active_chat_model, "embedding_model": s.active_embedding_model,
         "rerank_model": s.cohere_rerank_model, "dense_top_k": s.dense_top_k, "lexical_top_k": s.lexical_top_k,
         "rrf_k": s.rrf_k, "rerank_candidates": s.rerank_candidates, "context_chunks": s.context_chunks,
         "min_rerank_score": s.min_rerank_score, "chunk_size_chars": s.chunk_size_chars,

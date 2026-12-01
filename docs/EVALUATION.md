@@ -31,7 +31,7 @@ nothing until you run an evaluation.
 
 Retrieval metrics are **document-level**, not chunk-level. A metric that cannot be computed for a sample is stored as null and excluded from the
 mean; every aggregate reports `n`, the number of samples that contributed. Nothing is imputed. LLM-judged metrics are skipped for abstained answers and are opt-in because they make extra
-OpenAI calls (cost) and are estimates that can be biased. Small datasets give noisy scores; treat them as a regression signal, not a guarantee.
+LLM calls (OpenAI cost, or Gemini free-tier quota when `SERVICE=free`) and are estimates that can be biased. Small datasets give noisy scores; treat them as a regression signal, not a guarantee.
 
 ## Running
 - UI: **Analytics -> Evaluation runs -> New evaluation** (workspace owner/admin).
